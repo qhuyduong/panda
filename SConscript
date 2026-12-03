@@ -19,6 +19,10 @@ else:
   cert_fn = File("./board/crypto/certs/debug").srcnode().relpath
   common_flags += ["-DALLOW_DEBUG"]
 
+# Kommu KA2 internal panda (Kedua), see board/boards/kedua.h
+if os.path.isfile("/KA2") or os.getenv("KEDUA") == "1":
+  common_flags += ["-DKEDUA"]
+
 def objcopy(source, target, env, for_signature):
     return '$OBJCOPY -O binary %s %s' % (source[0], target[0])
 
