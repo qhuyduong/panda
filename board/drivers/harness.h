@@ -25,6 +25,15 @@ void set_intercept_relay(bool intercept, bool ignition_relay) {
   // wait until we're not reading the analog voltages anymore
   while (harness.sbu_adc_lock) {}
 
+#ifdef KEDUA
+  // Kommu's harness has the older active-high relay, and the relay pins double as the SBU sense pins, so only the
+  // relay side is driven: the other pin stays an input for harness_check_ignition (as in bukapilot)
+  if (harness.status == HARNESS_STATUS_NORMAL) {
+    set_gpio_output(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, drive_relay);
+  } else {
+    set_gpio_output(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, drive_relay);
+  }
+#else
   if (harness.status == HARNESS_STATUS_NORMAL) {
     set_gpio_output(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, !ignition_relay);
     set_gpio_output(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, !drive_relay);
@@ -32,6 +41,7 @@ void set_intercept_relay(bool intercept, bool ignition_relay) {
     set_gpio_output(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, !drive_relay);
     set_gpio_output(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, !ignition_relay);
   }
+#endif
 
   if (!(drive_relay || ignition_relay)) {
     harness.relay_driven = false;
@@ -52,12 +62,18 @@ bool harness_check_ignition(void) {
   // wait until we're not reading the analog voltages anymore
   while (harness.sbu_adc_lock) {}
 
+#ifdef KEDUA
+  // Kommu's harness: the ignition line reads high when the car is on
+  const bool ign_active_low = false;
+#else
+  const bool ign_active_low = true;
+#endif
   switch(harness.status){
     case HARNESS_STATUS_NORMAL:
-      ret = !get_gpio_input(current_board->harness_config->GPIO_SBU1, current_board->harness_config->pin_SBU1);
+      ret = ign_active_low != (bool)get_gpio_input(current_board->harness_config->GPIO_SBU1, current_board->harness_config->pin_SBU1);
       break;
     case HARNESS_STATUS_FLIPPED:
-      ret = !get_gpio_input(current_board->harness_config->GPIO_SBU2, current_board->harness_config->pin_SBU2);
+      ret = ign_active_low != (bool)get_gpio_input(current_board->harness_config->GPIO_SBU2, current_board->harness_config->pin_SBU2);
       break;
     default:
       break;
@@ -79,7 +95,11 @@ static uint8_t harness_detect_orientation(void) {
 
     harness.sbu1_voltage_mV = adc_get_mV(&current_board->harness_config->adc_signal_SBU1);
     harness.sbu2_voltage_mV = adc_get_mV(&current_board->harness_config->adc_signal_SBU2);
+#ifdef KEDUA
+    uint16_t detection_threshold = current_board->avdd_mV / 10U;  // Kommu's harness, as in bukapilot
+#else
     uint16_t detection_threshold = current_board->avdd_mV / 2U;
+#endif
 
     // ADC_SM_4: SBU1 is on ADC1 and ADC2
     if (!adc2_busy) {
@@ -139,11 +159,13 @@ void harness_tick(void) {
 }
 
 void harness_init(void) {
-  // init OBD_SBUx_RELAY
+#ifndef KEDUA
+  // init OBD_SBUx_RELAY (Kedua: push-pull, set up in kedua_init)
   set_gpio_output_type(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, OUTPUT_TYPE_OPEN_DRAIN);
   set_gpio_output_type(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, OUTPUT_TYPE_OPEN_DRAIN);
   set_gpio_output(current_board->harness_config->GPIO_relay_SBU1, current_board->harness_config->pin_relay_SBU1, 1);
   set_gpio_output(current_board->harness_config->GPIO_relay_SBU2, current_board->harness_config->pin_relay_SBU2, 1);
+#endif
 
   // detect initial orientation
   harness.status = harness_detect_orientation();
